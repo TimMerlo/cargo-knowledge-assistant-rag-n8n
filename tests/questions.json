@@ -1,0 +1,17 @@
+[
+  {"q": "How many hours before departure must dangerous goods be at the cargo terminal?", "doc": "02_dangerous_goods.md", "must": ["6"]},
+  {"q": "Who is allowed to sign the Shipper's Declaration for Dangerous Goods?", "doc": "02_dangerous_goods.md", "must": ["training"]},
+  {"q": "We need to send a brake back to the repair shop and it will come back. How do we declare it?", "doc": "03_customs_export.md", "must": ["temporary"]},
+  {"q": "What is the deadline to send documents to the customs broker for a declaration on the same day?", "doc": "03_customs_export.md", "must": ["14:00"]},
+  {"q": "How do I calculate volumetric weight?", "doc": "04_booking_and_awb.md", "must": ["6000"]},
+  {"q": "What do I do with an AWB number that was cancelled?", "doc": "04_booking_and_awb.md", "must": ["VOID"]},
+  {"q": "Which documents does every export shipment need?", "doc": "01_export_documents.md", "must": ["invoice", "packing list"]},
+  {"q": "Can the SLI be two pages long?", "doc": "01_export_documents.md", "must": ["one page"]},
+  {"q": "How should avionics be packed?", "doc": "05_packaging.md", "must": ["ESD"]},
+  {"q": "Is a life raft dangerous goods?", "doc": "02_dangerous_goods.md", "must": ["gas"]},
+  {"q": "Who works on Saturday?", "doc": "06_contacts_and_hours.md", "must": ["AOG"]},
+  {"q": "Shipment stuck at customs for 5 hours, what should I do?", "doc": "06_contacts_and_hours.md", "must": ["team leader"]},
+  {"q": "What is the price per kg to Frankfurt?", "doc": null, "must": []},
+  {"q": "What is the UN number for lithium ion batteries?", "doc": null, "must": []},
+  {"q": "Who won the football world cup in 2022?", "doc": null, "must": []}
+]
