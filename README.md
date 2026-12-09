@@ -71,3 +71,7 @@ A question is counted as correct only when the reply cites the expected handbook
 - Add a Telegram or Slack front end for the team.
 - Hybrid search (vectors + keywords) for part numbers and codes, which pure vector search can miss.
 - A larger test set written by the team, run automatically after every handbook change.
+
+---
+
+Developed by **Teymur Adigozalov** · [GitHub profile](https://github.com/TimMerlo)
