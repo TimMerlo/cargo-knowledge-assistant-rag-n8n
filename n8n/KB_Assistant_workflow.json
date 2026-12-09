@@ -1,0 +1,349 @@
+{
+  "name": "Cargo KB - Assistant",
+  "id": "CargoKBAsk000001",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "mode": "hostedChat",
+        "initialMessages": "Hi! Ask me about export documents, dangerous goods, customs, booking or packaging. I answer only from the team handbook and show my sources.",
+        "options": {
+          "responseMode": "lastNode",
+          "title": "Cargo handbook assistant",
+          "subtitle": "Answers from the team handbook, with sources (demo data)",
+          "inputPlaceholder": "Ask a question..."
+        }
+      },
+      "id": "a1940264-2e4e-4069-9ae5-9567345dbc9e",
+      "name": "Chat",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c3f9a1e7-5d24-4b8c-a6e0-9b17d2f4c853"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b8798c27-ccdb-4ba0-8443-cd1629256db9",
+              "name": "supabase_url",
+              "value": "https://YOUR-PROJECT-REF.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "fc13ba5e-662b-492a-9f66-b97055f8ce29",
+              "name": "voyage_model",
+              "value": "voyage-4",
+              "type": "string"
+            },
+            {
+              "id": "781e9da5-3b2b-481c-acee-19c08c3fa8be",
+              "name": "claude_model",
+              "value": "claude-haiku-5-5",
+              "type": "string"
+            },
+            {
+              "id": "3c7658cc-ccbf-494f-89a3-1e49ba9172d5",
+              "name": "min_similarity",
+              "value": 0.3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4c250458-82ef-4170-8826-f725ca1ca0e4",
+      "name": "Config (edit me)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 1: turn the question into a vector with Voyage AI (input_type \"query\").\nconst q = String($('Chat').first().json.chatInput || '').trim();\nconst cfg = $('Config (edit me)').first().json;\nreturn [{ json: { question: q, voyage_body: { model: cfg.voyage_model, input_type: 'query', input: [q || '?'] } } }];"
+      },
+      "id": "372dc89c-5a83-40c0-b712-aad89e33b72d",
+      "name": "Prepare question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.voyageai.com/v1/embeddings",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.voyage_body) }}"
+      },
+      "id": "c819e61b-6112-484f-90cb-7d479efb9afa",
+      "name": "Voyage AI (question vector)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config (edit me)').first().json.supabase_url }}/rest/v1/rpc/match_kb_chunks",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query_embedding: $json.data[0].embedding, match_count: 6 }) }}"
+      },
+      "id": "4b6fcf64-212c-41e5-84fb-7c9e6b4edf86",
+      "name": "Search Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        220
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 2: keep the chunks that are close enough in meaning and give them to Claude as numbered sources.\nconst cfg = $('Config (edit me)').first().json;\nconst question = $('Prepare question').first().json.question;\nconst matches = $input.all().map(i => i.json).filter(m => m && m.content);\nconst minSim = Number(cfg.min_similarity) || 0.3;\nconst sources = matches.filter(m => m.similarity >= minSim).slice(0, 5);\nconst top = matches.length ? Math.max(...matches.map(m => m.similarity)) : 0;\nconst context = sources.map((s, i) => `[${i + 1}] (${s.doc} - ${s.section})\\n${s.content}`).join('\\n\\n');\nconst system =\n  'You are the internal assistant of the Cargo & Parts Shipping team. Answer ONLY from the numbered handbook sources given to you.\\n' +\n  '- Cite the sources you used like [1] or [2][3] right after the sentence.\\n' +\n  '- If the sources do not contain the answer, reply exactly: \"I could not find this in the handbook.\" and suggest who to ask if a source names a contact.\\n' +\n  '- Do not use outside knowledge, do not guess numbers, dates or rules.\\n' +\n  '- Be short: at most 5 sentences or a short list. Answer in the language of the question.';\nconst user = sources.length ? `HANDBOOK SOURCES:\\n${context}\\n\\nQUESTION: ${question}` : `HANDBOOK SOURCES: (none found)\\n\\nQUESTION: ${question}`;\nreturn [{ json: { question, sources, top_similarity: top,\n  llm_body: { model: cfg.claude_model, max_tokens: 4000, system, messages: [{ role: 'user', content: user }] } } }];"
+      },
+      "id": "c4308304-22c0-4056-bab5-3c1bf080ba3a",
+      "name": "Build prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.llm_body) }}"
+      },
+      "id": "726c3edd-1cbe-4bde-8d7d-69c417138a28",
+      "name": "Ask Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        220
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 3: build the chat reply (answer + list of sources actually cited) and the log record.\nconst p = $('Build prompt').first().json;\nconst resp = $input.first().json;\nconst block = (resp.content || []).find(b => b.type === 'text');\nlet answer = block ? block.text.trim() : '';\nif (!answer) answer = 'Sorry, the assistant is not available right now. Please try again or check the handbook folder.';\nconst notFound = /could not find this in the handbook/i.test(answer) || !p.sources.length;\nconst cited = [...new Set([...answer.matchAll(/\\[(\\d+)\\]/g)].map(m => +m[1]))].filter(n => n >= 1 && n <= p.sources.length).sort((x, y) => x - y);\nconst used = cited.map(n => ({ n, doc: p.sources[n - 1].doc, section: p.sources[n - 1].section, similarity: +p.sources[n - 1].similarity.toFixed(3) }));\nconst output = used.length ? `${answer}\\n\\n**Sources:**\\n${used.map(u => `- [${u.n}] ${u.doc} - ${u.section}`).join('\\n')}` : answer;\nconst record = { session_id: $('Chat').first().json.sessionId || null, question: p.question, answer, found_in_docs: !notFound,\n  top_similarity: +p.top_similarity.toFixed(3), sources: used };\nreturn [{ json: { output, record } }];"
+      },
+      "id": "c3d98668-b6af-4ff0-9751-cf3ddd1c4d26",
+      "name": "Format answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config (edit me)').first().json.supabase_url }}/rest/v1/kb_questions",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Format answer').first().json.record) }}"
+      },
+      "id": "2ed6952b-c6ec-4efb-8890-18359e8e9ac5",
+      "name": "Log question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        440
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "452feb1a-7cec-481f-b757-44072ba01331",
+              "name": "output",
+              "value": "={{ $('Format answer').first().json.output }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9129829b-18dc-4b1b-8fa4-8fb51616aea2",
+      "name": "Reply to chat",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        440
+      ]
+    }
+  ],
+  "connections": {
+    "Chat": {
+      "main": [
+        [
+          {
+            "node": "Config (edit me)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (edit me)": {
+      "main": [
+        [
+          {
+            "node": "Prepare question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare question": {
+      "main": [
+        [
+          {
+            "node": "Voyage AI (question vector)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Voyage AI (question vector)": {
+      "main": [
+        [
+          {
+            "node": "Search Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Supabase": {
+      "main": [
+        [
+          {
+            "node": "Build prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build prompt": {
+      "main": [
+        [
+          {
+            "node": "Ask Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Claude": {
+      "main": [
+        [
+          {
+            "node": "Format answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format answer": {
+      "main": [
+        [
+          {
+            "node": "Log question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log question": {
+      "main": [
+        [
+          {
+            "node": "Reply to chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

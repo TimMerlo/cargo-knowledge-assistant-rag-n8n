@@ -1,0 +1,268 @@
+{
+  "name": "Cargo KB - Load documents",
+  "id": "CargoKBLoad00001",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Load handbook documents",
+        "formDescription": "Upload Markdown (.md) or text files. Each file is split into sections, turned into vectors with Voyage AI and saved in Supabase. Uploading a file again replaces its old version.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Documents",
+              "fieldType": "file",
+              "acceptFileTypes": ".md,.txt",
+              "multipleFiles": true,
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "kb-upload",
+          "appendAttribution": false,
+          "buttonLabel": "Load documents"
+        }
+      },
+      "id": "85c6b858-7286-4756-aec1-3f42ad561349",
+      "name": "Upload documents",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5b2e8c1d-7f43-4a9e-b0d6-2c81e4f9a307"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 1: split each uploaded Markdown file into chunks, one per \"## \" section.\n// Each chunk starts with the document title and section heading, so it makes sense on its own.\nconst item = $input.first();\nconst chunks = [], docs = [];\nfor (const key of Object.keys(item.binary || {})) {\n  const bin = item.binary[key];\n  const name = bin.fileName || key;\n  if (!/\\.(md|txt)$/i.test(name)) continue;\n  const text = (await this.helpers.getBinaryDataBuffer(0, key)).toString('utf8').replace(/\\r\\n/g, '\\n');\n  const title = ((text.match(/^#\\s+(.+)$/m) || [])[1] || name).trim();\n  docs.push(name);\n  const parts = text.split(/^##\\s+/m).slice(1);\n  if (!parts.length) parts.push('General\\n' + text.replace(/^#\\s+.+$/m, ''));\n  for (const part of parts) {\n    const [heading, ...body] = part.split('\\n');\n    const content = body.join('\\n').trim();\n    if (!content) continue;\n    chunks.push({ doc: name, section: heading.trim(), content: `${title} - ${heading.trim()}\\n${content}` });\n  }\n}\nif (!chunks.length) throw new Error('No .md or .txt file with text was uploaded.');\nreturn [{ json: { docs, chunks } }];"
+      },
+      "id": "33813058-1ba9-463e-aa48-9e6166300291",
+      "name": "Split into chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0795bb49-92b2-40c0-b464-452b631d14ca",
+              "name": "supabase_url",
+              "value": "https://YOUR-PROJECT-REF.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "e2ec586c-e143-42a6-b643-d20385e58fba",
+              "name": "voyage_model",
+              "value": "voyage-4",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "be26ebff-d70f-4dce-a528-f731cd031501",
+      "name": "Config (edit me)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.voyageai.com/v1/embeddings",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.voyage_model, input_type: 'document', input: $('Split into chunks').first().json.chunks.map(c => c.content) }) }}"
+      },
+      "id": "8fe36807-9e89-48c8-855e-aa38a9a69b47",
+      "name": "Voyage AI (document vectors)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 2: attach each vector to its chunk (Voyage returns them with an index).\nconst { docs, chunks } = $('Split into chunks').first().json;\nconst data = $input.first().json.data || [];\nif (data.length !== chunks.length) throw new Error(`Voyage AI returned ${data.length} vectors for ${chunks.length} chunks.`);\nconst rows = chunks.map((c, i) => ({ ...c, embedding: data.find(d => d.index === i).embedding }));\nconst tokens = ($input.first().json.usage || {}).total_tokens || 0;\nconst inList = docs.map(d => '\"' + d.replace(/\"/g, '') + '\"').join(',');\nreturn [{ json: { rows, docs, tokens, delete_filter: `doc=in.(${encodeURIComponent(inList)})`,\n  summary: `Loaded ${rows.length} chunks from ${docs.length} document(s): ${docs.join(', ')}. Voyage AI used ${tokens} tokens.` } }];"
+      },
+      "id": "f91695c4-448b-4e59-b555-2822d923800d",
+      "name": "Match vectors to chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $('Config (edit me)').first().json.supabase_url }}/rest/v1/kb_chunks?{{ $json.delete_filter }}",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi"
+      },
+      "id": "3c7e49f7-231e-4a13-8fa6-72eda88c23c5",
+      "name": "Delete old versions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        220
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config (edit me)').first().json.supabase_url }}/rest/v1/kb_chunks",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Match vectors to chunks').first().json.rows) }}"
+      },
+      "id": "8195b3a9-8254-441b-ad8c-37a3660b65f0",
+      "name": "Save chunks to Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        220
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Documents loaded",
+        "completionMessage": "={{ $('Match vectors to chunks').first().json.summary }}",
+        "options": {}
+      },
+      "id": "5b8abee4-1d47-4d4a-b67d-db319a64956c",
+      "name": "Done",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        780,
+        220
+      ],
+      "webhookId": "a4c7d2e9-1b68-4f35-9e0a-7d3f5b2c8e16"
+    }
+  ],
+  "connections": {
+    "Upload documents": {
+      "main": [
+        [
+          {
+            "node": "Split into chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split into chunks": {
+      "main": [
+        [
+          {
+            "node": "Config (edit me)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (edit me)": {
+      "main": [
+        [
+          {
+            "node": "Voyage AI (document vectors)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Voyage AI (document vectors)": {
+      "main": [
+        [
+          {
+            "node": "Match vectors to chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match vectors to chunks": {
+      "main": [
+        [
+          {
+            "node": "Delete old versions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete old versions": {
+      "main": [
+        [
+          {
+            "node": "Save chunks to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save chunks to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
