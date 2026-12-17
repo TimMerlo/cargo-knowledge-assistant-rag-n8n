@@ -2,6 +2,14 @@
 
 A chat assistant for a cargo and parts shipping team. It answers questions **only from the team handbook** and shows which part of the handbook each answer comes from. When the handbook does not cover a question, it says so instead of guessing. All documents in this repository are fictional.
 
+## Demo video (1:39)
+
+https://github.com/user-attachments/assets/5ccb430b-dff7-4045-a472-6bbba124b513
+
+A team member asks a question, the assistant searches the handbook,
+and Claude answers with sources.
+Automation developed by Teymur Adigozalov. Fake data, AI voice.
+
 ## The problem
 
 In a cargo and parts shipping team, the rules live in many places: export documents, dangerous goods, customs steps, booking deadlines, packaging, contacts. New employees ask the same questions again and again, and experienced colleagues lose time answering them. Under time pressure people guess, and a wrong answer about dangerous goods or customs can stop a shipment.
