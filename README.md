@@ -4,7 +4,7 @@ A chat assistant for a cargo and parts shipping team. It answers questions **onl
 
 ## Demo video (1:39)
 
-https://github.com/user-attachments/assets/5ccb430b-dff7-4045-a472-6bbba124b513
+https://github.com/user-attachments/assets/45100e59-a90b-44e0-9f8c-a084352a75fa
 
 A team member asks a question, the assistant searches the handbook,
 and Claude answers with sources.
